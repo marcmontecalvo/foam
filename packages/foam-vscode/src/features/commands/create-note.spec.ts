@@ -1,3 +1,4 @@
+/* @unit-ready */
 import { commands, window, workspace } from 'vscode';
 import { URI } from '../../core/model/uri';
 import { asAbsoluteWorkspaceUri, readFile } from '../../services/editor';
@@ -41,7 +42,7 @@ describe('create-note command', () => {
     ]);
     const target = getUriInWorkspace();
     await commands.executeCommand('foam-vscode.create-note', {
-      notePath: target.path,
+      notePath: target,
       templatePath: templateA.uri.path,
       text: 'hello',
     });
@@ -54,7 +55,7 @@ describe('create-note command', () => {
   it('focuses on the newly created note', async () => {
     const target = getUriInWorkspace();
     await commands.executeCommand('foam-vscode.create-note', {
-      notePath: target.path,
+      notePath: target,
       text: 'hello',
     });
     expect(window.activeTextEditor.document.getText()).toEqual('hello');
@@ -65,7 +66,7 @@ describe('create-note command', () => {
   it('supports variables', async () => {
     const target = getUriInWorkspace();
     await commands.executeCommand('foam-vscode.create-note', {
-      notePath: target.path,
+      notePath: target,
       text: 'hello ${FOAM_TITLE}', // eslint-disable-line no-template-curly-in-string
       variables: { FOAM_TITLE: 'world' },
     });
@@ -77,7 +78,7 @@ describe('create-note command', () => {
   it('supports date variables', async () => {
     const target = getUriInWorkspace();
     await commands.executeCommand('foam-vscode.create-note', {
-      notePath: target.path,
+      notePath: target,
       text: 'hello ${FOAM_DATE_YEAR}', // eslint-disable-line no-template-curly-in-string
       date: '2021-10-01',
     });
@@ -92,7 +93,7 @@ describe('create-note command', () => {
     expect(content).toEqual('hello');
 
     await commands.executeCommand('foam-vscode.create-note', {
-      notePath: target.uri.path,
+      notePath: target.uri,
       text: 'test overwrite',
       onFileExists: 'overwrite',
     });
@@ -103,7 +104,7 @@ describe('create-note command', () => {
 
     await closeEditors();
     await commands.executeCommand('foam-vscode.create-note', {
-      notePath: target.uri.path,
+      notePath: target.uri,
       text: 'test open',
       onFileExists: 'open',
     });
@@ -114,7 +115,7 @@ describe('create-note command', () => {
 
     await closeEditors();
     await commands.executeCommand('foam-vscode.create-note', {
-      notePath: target.uri.path,
+      notePath: target.uri,
       text: 'test cancel',
       onFileExists: 'cancel',
     });
@@ -125,7 +126,7 @@ describe('create-note command', () => {
       .mockImplementationOnce(jest.fn(() => Promise.resolve(undefined)));
     await closeEditors();
     await commands.executeCommand('foam-vscode.create-note', {
-      notePath: target.uri.path,
+      notePath: target.uri,
       text: 'test ask',
       onFileExists: 'ask',
     });
@@ -201,6 +202,54 @@ describe('create-note command', () => {
 
     // await deleteFile(base);
   });
+
+  it('throws an error if the template file does not exist', async () => {
+    const nonExistentTemplatePath = '/non/existent/template/path.md';
+    await expect(
+      commands.executeCommand('foam-vscode.create-note', {
+        notePath: 'note-with-missing-template.md',
+        templatePath: nonExistentTemplatePath,
+        text: 'should not matter',
+      })
+    ).rejects.toThrow(
+      `Failed to load template (file://${nonExistentTemplatePath}): Template file not found: file://${nonExistentTemplatePath}`
+    );
+  });
+
+  it('throws an error if the template file does not exist (relative path)', async () => {
+    try {
+      const nonExistentTemplatePath = 'relative/non-existent-template.md';
+      await commands.executeCommand('foam-vscode.create-note', {
+        notePath: 'note-with-missing-template-relative.md',
+        templatePath: nonExistentTemplatePath,
+        text: 'should not matter',
+      });
+      throw new Error('Expected an error to be thrown');
+    } catch (error) {
+      expect(error.message).toContain(`Failed to load template`); // eslint-disable-line jest/no-conditional-expect
+    }
+  });
+
+  it('creates a note with absolute path within the workspace', async () => {
+    await commands.executeCommand('foam-vscode.create-note', {
+      notePath: '/note-in-workspace.md',
+      text: 'hello workspace',
+    });
+    expect(window.activeTextEditor.document.getText()).toEqual(
+      'hello workspace'
+    );
+    expectSameUri(
+      window.activeTextEditor.document.uri,
+      fromVsCodeUri(workspace.workspaceFolders?.[0].uri).joinPath(
+        'note-in-workspace.md'
+      )
+    );
+    await deleteFile(
+      fromVsCodeUri(workspace.workspaceFolders?.[0].uri).joinPath(
+        'note-in-workspace.md'
+      )
+    );
+  });
 });
 
 describe('factories', () => {
@@ -251,7 +300,7 @@ foam_template:
       const results: Awaited<ReturnType<typeof createNote>> =
         await commands.executeCommand(command.name, command.params);
       expect(results.didCreateFile).toBeTruthy();
-      expect(results.uri.path.endsWith('hello-world.md')).toBeTruthy();
+      expect(results.uri.path).toMatch(/hello-world.md$/);
 
       const newNoteDoc = window.activeTextEditor.document;
       expect(newNoteDoc.uri.path).toMatch(/hello-world.md$/);
